@@ -33,13 +33,39 @@ variable "apex_site" {
   }
 }
 
-# Off on dev: the edge still sets hpdx_allowed=1 so a fail-closed UI stays usable.
-# On for LMN: WAF counts the blocked geos and the edge sets hpdx_allowed=0 for them.
+# Master switch. Off sets hpdx_allowed=1 for every viewer and leaves the lists unused.
+# On classifies with the lists below. Both lists empty also sets the cookie to 1.
 # The ACL follows the trading-app distribution through the apex cutover.
 variable "exchange_geo_block" {
-  description = "Classify viewers on the trading-app distribution. The WAF counts blocked geos and a viewer-response function sets hpdx_allowed to 1 or 0. Does not apply to the hold page. Dev leaves this off and always receives hpdx_allowed=1."
+  description = "When true, viewers in exchange_blocked_countries or exchange_blocked_regions receive hpdx_allowed=0. When false, every viewer receives hpdx_allowed=1."
   type        = bool
   default     = false
+}
+
+variable "exchange_blocked_countries" {
+  description = "ISO 3166-1 alpha-2 codes that receive hpdx_allowed=0. US territories are separate codes (PR, GU, VI, AS, MP). Empty blocks no country."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for code in var.exchange_blocked_countries : can(regex("^[A-Za-z]{2}$", trimspace(code)))
+    ])
+    error_message = "exchange_blocked_countries entries must be two-letter ISO codes."
+  }
+}
+
+variable "exchange_blocked_regions" {
+  description = "Subdivisions that receive hpdx_allowed=0, written COUNTRY-REGION (CA-ON, UA-43). Empty blocks no region. Both lists empty means every viewer gets hpdx_allowed=1."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for code in var.exchange_blocked_regions : can(regex("^[A-Za-z]{2}-[A-Za-z0-9]{1,3}$", trimspace(code)))
+    ])
+    error_message = "exchange_blocked_regions entries must look like CA-ON or UA-43."
+  }
 }
 
 variable "ecs_cluster" {

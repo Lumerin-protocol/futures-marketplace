@@ -10,10 +10,12 @@ beta_alias = {
 
 apex_site = "hold"
 
-# Classify viewers on the beta distribution (the apex joins it at cutover).
-# Counts in the WAF and sets hpdx_allowed to 1 or 0. The app still loads.
-# Do not apply until the UI treats anything except hpdx_allowed=1 as not allowed.
+# Master switch. False sets hpdx_allowed=1 for every viewer and ignores the lists.
+# Clear both lists for the same result while leaving the switch on.
+# Countries are ISO alpha-2. Regions are COUNTRY-REGION (Ontario is CA-ON, not all of Canada).
 exchange_geo_block = true
+exchange_blocked_countries = ["US", "PR", "GU", "VI", "AS", "MP", "CU", "IR", "KP", "SY"]
+exchange_blocked_regions   = ["CA-ON", "UA-43", "UA-40", "UA-14", "UA-09", "UA-65", "UA-23"]
 
 ecs_cluster = {
   create  = true
