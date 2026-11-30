@@ -96,7 +96,7 @@ resource "aws_cloudfront_distribution" "beta_alias" {
 
   # Trading app during hold. At cutover the apex alias is added here; the ACL stays.
   http_version        = "http2and3"
-  web_acl_id          = var.exchange_geo_block ? aws_wafv2_web_acl.exchange[0].arn : data.aws_wafv2_web_acl.bedrock_waf_cloudfront.arn
+  web_acl_id          = local.exchange_web_acl_arn != null ? local.exchange_web_acl_arn : data.aws_wafv2_web_acl.bedrock_waf_cloudfront.arn
   retain_on_delete    = false
   enabled             = true
   is_ipv6_enabled     = true

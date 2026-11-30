@@ -1,6 +1,17 @@
 #Create Switches for Lumerin Marketplace and Indexer / proxy-router-ui  
 create_core = true
 
+# Creates the exchange Web ACL and leaves it attached. Turning exchange_geo_block off does not remove it.
+exchange_waf_create = true
+
+# Lists are always counted and logged. This only changes the cookie.
+# false = hpdx_allowed=1 for everyone.
+# true  = hpdx_allowed=0 for the lists. The page still loads.
+# Countries are ISO alpha-2. Regions are COUNTRY-REGION (Ontario is CA-ON, not all of Canada).
+exchange_geo_block = false
+exchange_blocked_countries = ["US", "PR", "GU", "VI", "AS", "MP", "CU", "IR", "KP", "SY"]
+exchange_blocked_regions   = ["CA-ON", "UA-43", "UA-40", "UA-14", "UA-09", "UA-65", "UA-23"]
+
 ecs_cluster = {
   create  = true
   protect = false

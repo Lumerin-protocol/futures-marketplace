@@ -1,14 +1,17 @@
 // Sets hpdx_allowed on every response. Not HttpOnly: the page has to read it.
-// 1 = trading actions allowed. 0 = not allowed. A missing country header is 0
-// when classification is on. Dev publishes this with geoEnabled false and always sets 1.
+// 1 = trading actions allowed. 0 = not allowed.
+// Switch off, or both lists empty: every viewer gets 1, including when the country header is missing.
+// Switch on, a list is set, and the country header is missing: 0.
 function handler(event) {
   var response = event.response;
   var headers = event.request.headers || {};
   var country = headerValue(headers, "cloudfront-viewer-country");
   var region = headerValue(headers, "cloudfront-viewer-country-region");
+  var countries = ${countries};
+  var regions = ${regions};
   var allowed = true;
   if (${geo_enabled}) {
-    allowed = !isRestricted(country, region);
+    allowed = !isRestricted(country, region, countries, regions);
   }
   if (!response.cookies) {
     response.cookies = {};
@@ -27,9 +30,7 @@ function headerValue(headers, name) {
   return String(headers[name].value).toUpperCase();
 }
 
-function isRestricted(country, region) {
-  var countries = ${countries};
-  var regions = ${regions};
+function isRestricted(country, region, countries, regions) {
   var i;
   if (!country) {
     return true;

@@ -95,10 +95,10 @@ resource "aws_cloudfront_distribution" "marketplace" {
     origin_id                = local.marketplace_origin_id
   }
   depends_on = [aws_s3_object.apex_hold]
-  # Hold page keeps the shared ACL. This distribution uses the exchange ACL
-  # when it serves the app (apex_site "app") and exchange_geo_block is on.
+  # Hold page keeps the shared ACL. The trading app uses the exchange ACL when
+  # exchange_waf_create is on. exchange_geo_block does not detach it.
   http_version     = "http2and3"
-  web_acl_id       = var.exchange_geo_block && var.apex_site != "hold" ? aws_wafv2_web_acl.exchange[0].arn : data.aws_wafv2_web_acl.bedrock_waf_cloudfront.arn
+  web_acl_id       = local.exchange_web_acl_arn != null && var.apex_site != "hold" ? local.exchange_web_acl_arn : data.aws_wafv2_web_acl.bedrock_waf_cloudfront.arn
   retain_on_delete = true
   enabled          = true
   is_ipv6_enabled  = true
@@ -203,85 +203,125 @@ resource "aws_cloudfront_origin_access_control" "marketplace" {
 # block page is gone and the UI can show a banner.
 #
 # Which distribution serves the trading app:
-#   apex_site "app"  - marketplace distribution. Dev leaves exchange_geo_block off
-#                      and the function always sets hpdx_allowed=1.
+#   apex_site "app"  - marketplace distribution (dev.hashpower.exchange)
 #   apex_site "hold" - beta distribution
 #   apex_site "beta" - same beta distribution; the apex alias is added there
 # Cutover does not move the function or the ACL.
 #
-# Do not apply the LMN change until the UI treats anything except hpdx_allowed=1 as not allowed.
-# Until that UI is on beta, count mode lets sanctioned countries use the app.
+# exchange_waf_create owns the Web ACL. The listed countries and regions are always counted.
+# exchange_geo_block only changes the cookie. Off, or both lists empty: every viewer gets hpdx_allowed=1.
+# Crimean addresses that MaxMind codes as Russia are not covered. Russia is not listed.
 ################################
 locals {
   exchange_marketplace_stamps_geo = var.apex_site != "hold"
-  # ISO 3166-1 alpha-2. US territories are separate codes from US.
-  exchange_blocked_countries = ["US", "PR", "GU", "VI", "AS", "MP", "CU", "IR", "KP", "SY"]
-  # CloudFront-Viewer-Country-Region is the subdivision only (ON, 43), not CA-ON.
-  # WAF labels are awswaf:clientip:geo:region:<country>-<region>.
-  # Crimean addresses that MaxMind codes as Russia are not covered; Russia is not blocked.
-  exchange_blocked_regions = [
-    { country = "CA", region = "ON" }, # Ontario
-    { country = "UA", region = "43" }, # Crimea
-    { country = "UA", region = "40" }, # Sevastopol
-    { country = "UA", region = "14" }, # Donetsk
-    { country = "UA", region = "09" }, # Luhansk
-    { country = "UA", region = "65" }, # Kherson
-    { country = "UA", region = "23" }, # Zaporizhzhia
+  exchange_waf_enabled            = var.create_core && var.exchange_waf_create
+  exchange_blocked_countries = [
+    for code in var.exchange_blocked_countries : upper(trimspace(code))
   ]
+  # Tfvars use COUNTRY-REGION. CloudFront-Viewer-Country-Region is the subdivision only.
+  # WAF labels are awswaf:clientip:geo:region:<country>-<region>.
+  exchange_blocked_regions = [
+    for code in var.exchange_blocked_regions : {
+      country = upper(split("-", trimspace(code))[0])
+      region  = upper(split("-", trimspace(code))[1])
+    }
+  ]
+  exchange_geo_classify = var.exchange_geo_block && (length(local.exchange_blocked_countries) > 0 || length(local.exchange_blocked_regions) > 0)
+  exchange_web_acl_arn  = one(aws_wafv2_web_acl.exchange[*].arn)
 }
 
 resource "aws_wafv2_web_acl" "exchange" {
-  count       = var.create_core && var.exchange_geo_block ? 1 : 0
+  count       = local.exchange_waf_enabled ? 1 : 0
   provider    = aws.use1
   name        = "${var.account_shortname}-exchange"
-  description = "Count restricted viewers of the hashpower.exchange trading UI. The page still loads."
+  description = "Count listed countries and regions on the trading app. exchange_geo_block only changes the hpdx_allowed cookie."
   scope       = "CLOUDFRONT"
 
   default_action {
     allow {}
   }
 
-  rule {
-    name     = "CountRestrictedCountries"
-    priority = 0
-    action {
-      count {}
-    }
-    statement {
-      geo_match_statement {
-        country_codes = local.exchange_blocked_countries
+  # A geo match labels every request it inspects, including non-matches.
+  # Region rules below read those labels. When the country list is empty, this
+  # rule matches Antarctica so the labels still exist and real visitors are not counted.
+  dynamic "rule" {
+    for_each = length(local.exchange_blocked_regions) > 0 && length(local.exchange_blocked_countries) == 0 ? [1] : []
+    content {
+      name     = "LabelViewerGeo"
+      priority = 0
+      action {
+        count {}
       }
-    }
-    visibility_config {
-      cloudwatch_metrics_enabled = true
-      metric_name                = "CountRestrictedCountries"
-      sampled_requests_enabled   = true
+      statement {
+        geo_match_statement {
+          country_codes = ["AQ"]
+        }
+      }
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = "LabelViewerGeo"
+        sampled_requests_enabled   = true
+      }
     }
   }
 
-  rule {
-    name     = "CountRestrictedRegions"
-    priority = 1
-    action {
-      count {}
+  dynamic "rule" {
+    for_each = length(local.exchange_blocked_countries) > 0 ? [1] : []
+    content {
+      name     = "RestrictedCountries"
+      priority = 0
+      action {
+        count {}
+      }
+      statement {
+        geo_match_statement {
+          country_codes = local.exchange_blocked_countries
+        }
+      }
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = "RestrictedCountries"
+        sampled_requests_enabled   = true
+      }
     }
-    statement {
-      or_statement {
-        dynamic "statement" {
-          for_each = local.exchange_blocked_regions
+  }
+
+  dynamic "rule" {
+    for_each = length(local.exchange_blocked_regions) > 0 ? [1] : []
+    content {
+      name     = "RestrictedRegions"
+      priority = 1
+      action {
+        count {}
+      }
+      statement {
+        dynamic "label_match_statement" {
+          for_each = length(local.exchange_blocked_regions) == 1 ? [local.exchange_blocked_regions[0]] : []
           content {
-            label_match_statement {
-              scope = "LABEL"
-              key   = "awswaf:clientip:geo:region:${statement.value.country}-${statement.value.region}"
+            scope = "LABEL"
+            key   = "awswaf:clientip:geo:region:${label_match_statement.value.country}-${label_match_statement.value.region}"
+          }
+        }
+        dynamic "or_statement" {
+          for_each = length(local.exchange_blocked_regions) >= 2 ? [1] : []
+          content {
+            dynamic "statement" {
+              for_each = local.exchange_blocked_regions
+              content {
+                label_match_statement {
+                  scope = "LABEL"
+                  key   = "awswaf:clientip:geo:region:${statement.value.country}-${statement.value.region}"
+                }
+              }
             }
           }
         }
       }
-    }
-    visibility_config {
-      cloudwatch_metrics_enabled = true
-      metric_name                = "CountRestrictedRegions"
-      sampled_requests_enabled   = true
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = "RestrictedRegions"
+        sampled_requests_enabled   = true
+      }
     }
   }
 
@@ -301,15 +341,15 @@ resource "aws_wafv2_web_acl" "exchange" {
   )
 }
 
-# Counted requests only, into the account WAF log group that already exists for waf-bedrock-cloudfront.
+# Counted requests only. The rule action does not change with exchange_geo_block.
 data "aws_cloudwatch_log_group" "bedrock_waf" {
-  count    = var.create_core && var.exchange_geo_block ? 1 : 0
+  count    = local.exchange_waf_enabled ? 1 : 0
   provider = aws.use1
   name     = "aws-waf-logs-bedrock-use1-1"
 }
 
 resource "aws_wafv2_web_acl_logging_configuration" "exchange" {
-  count                   = var.create_core && var.exchange_geo_block ? 1 : 0
+  count                   = local.exchange_waf_enabled ? 1 : 0
   provider                = aws.use1
   log_destination_configs = [data.aws_cloudwatch_log_group.bedrock_waf[0].arn]
   resource_arn            = aws_wafv2_web_acl.exchange[0].arn
@@ -386,7 +426,7 @@ resource "aws_cloudfront_function" "exchange_geo" {
   comment  = "Set hpdx_allowed from the viewer country. 1 allows trading actions."
   publish  = true
   code = templatefile("${path.module}/manage/exchange-geo.js.tftpl", {
-    geo_enabled = var.exchange_geo_block
+    geo_enabled = local.exchange_geo_classify
     countries   = jsonencode(local.exchange_blocked_countries)
     regions = jsonencode([
       for pair in local.exchange_blocked_regions : "${pair.country}:${pair.region}"
