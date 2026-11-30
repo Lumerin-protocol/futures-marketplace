@@ -20,5 +20,6 @@ export enum PathName {
   Landing = "/trade/perpetual",
   Futures = "/trade/futures",
   Perpetual = "/trade/perpetual",
+  Portfolio = "/portfolio",
   Leaderboard = "/leaderboard",
 }

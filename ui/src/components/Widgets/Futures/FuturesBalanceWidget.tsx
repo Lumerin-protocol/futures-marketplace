@@ -1,6 +1,8 @@
 import { styled, css, keyframes } from "next-yak";
+import { Link } from "react-router";
 import { Tooltip } from "../../Tooltip";
 import type { ReactNode } from "react";
+import { PathName } from "../../../types/types";
 import { tokens } from "../../../styles/tokens";
 import { useAccount } from "wagmi";
 import { useModal } from "../../../hooks/useModal";
@@ -225,6 +227,7 @@ export const FuturesBalanceWidget = ({
         <SectionHeader>
           <UsdcIcon style={{ width: "14px", flexShrink: 0 }} />
           <SectionTitle>Account Portfolio (USDC)</SectionTitle>
+          <PortfolioLink to={PathName.Portfolio}>Details</PortfolioLink>
         </SectionHeader>
 
         {/* Not connected */}
@@ -408,6 +411,27 @@ const SectionTitle = styled.span`
   color: ${tokens.text.secondary};
   text-transform: uppercase;
   letter-spacing: 0.03em;
+`;
+
+const PortfolioLink = styled(Link)`
+  flex-shrink: 0;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.55rem;
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: ${tokens.text.secondary};
+  text-decoration: none;
+  white-space: nowrap;
+  border: 1px solid ${tokens.border.default};
+  border-radius: 6px;
+  transition: color 0.15s ease, border-color 0.15s ease;
+
+  &:hover {
+    color: ${tokens.text.onDark};
+    border-color: ${tokens.overlay.white30};
+  }
 `;
 
 const DisconnectedMsg = styled.div`

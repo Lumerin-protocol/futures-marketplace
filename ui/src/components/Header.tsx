@@ -13,9 +13,19 @@ const HeaderConnectLazy = safeLazy(() =>
   import("./HeaderConnect").then((module) => ({ default: module.HeaderConnect })),
 );
 
+/**
+ * Pages outside the trading view, which title the header while open. Portfolio has
+ * no nav entry: it opens from the account panel's Details button.
+ */
+const SECTION_TITLES: Partial<Record<string, string>> = {
+  [PathName.Portfolio]: "Portfolio",
+  [PathName.Leaderboard]: "Leaderboard",
+};
+
 export const Header = () => {
   const location = useLocation();
   const navigate = useNavigate();
+  const sectionTitle = SECTION_TITLES[location.pathname];
   const isLeaderboardActive = location.pathname === PathName.Leaderboard;
 
   const handleLogoClick = () => {
@@ -27,8 +37,8 @@ export const Header = () => {
       <TitleWrapper>
         <Logo aria-label="HPDX" onClick={handleLogoClick} />
         <BrandName onClick={handleLogoClick}>
-          {isLeaderboardActive ? (
-            <LeaderboardTitle>Leaderboard</LeaderboardTitle>
+          {sectionTitle ? (
+            <SectionTitle>{sectionTitle}</SectionTitle>
           ) : (
             <>
               <FullBrand>HashPower Derivatives Exchange</FullBrand>
@@ -38,12 +48,13 @@ export const Header = () => {
         </BrandName>
       </TitleWrapper>
       <Nav>
-        {isLeaderboardActive ? (
+        {sectionTitle && (
           <BackButton to={PathName.Landing} aria-label="Back to Trading">
             <ArrowBackIcon fontSize="small" />
             Back
           </BackButton>
-        ) : (
+        )}
+        {!isLeaderboardActive && (
           <NavLink to={PathName.Leaderboard} aria-label="Leaderboard">
             <NavIcon>
               <EmojiEventsOutlinedIcon fontSize="small" />
@@ -118,7 +129,7 @@ const BackButton = styled(Link)`
   }
 `;
 
-const LeaderboardTitle = styled.span`
+const SectionTitle = styled.span`
   @media (max-width: 768px) {
     display: none;
   }

@@ -3,6 +3,7 @@ import { commonSlices } from "./common";
 import * as futures from "./futures";
 import { oracleOverlaySlices } from "./oracles";
 import * as perps from "./perps";
+import * as portfolio from "./portfolio";
 import { buildDocument, type QueryGroup, type Slice } from "./slice";
 
 /**
@@ -68,6 +69,18 @@ const ORACLE_OVERLAY_INVENTORY: Row[] = [
   ["networkHashrate7DCandles", "market"],
 ];
 
+/**
+ * The portfolio page's on-demand reads. They belong to neither venue's slice set,
+ * so the snapshot drivers cannot put them on a tick. The chart's per-sample rows
+ * come from `pnlSampleSlice` and are checked separately below.
+ */
+const PORTFOLIO_INVENTORY: Row[] = [
+  ["pnlFees", "history"],
+  ["pnlFunding", "history"],
+  ["futuresCoverage", "constants"],
+  ["perpsCoverage", "constants"],
+];
+
 const inventoryOf = (slices: Record<string, Slice>): Row[] =>
   Object.values(slices).map((slice) => [slice.alias, slice.group]);
 
@@ -84,6 +97,28 @@ describe("the query inventory", () => {
     expect(inventoryOf(oracleOverlaySlices)).toEqual(ORACLE_OVERLAY_INVENTORY);
   });
 
+  it("matches what the portfolio page declares", () => {
+    expect(inventoryOf(portfolio.portfolioSlices)).toEqual(PORTFOLIO_INVENTORY);
+  });
+
+  it("samples the cumulative chart one on-demand row per point", () => {
+    const sample = portfolio.pnlSampleSlice(3);
+    expect(sample.group).toBe("history");
+    expect(sample.alias).toBe("pnlSample3");
+    expect(sample.field).toContain("pnlSample3:");
+    expect(sample.field).toContain("$sampleAt3");
+    expect(sample.field).toMatch(/first: 1\b/);
+  });
+
+  it("keeps the portfolio's reads out of both venues' ticks", () => {
+    const venueAliases = new Set(
+      [...Object.values(futures.futuresSlices), ...Object.values(perps.perpsSlices)].map((slice) => slice.alias),
+    );
+    for (const slice of Object.values(portfolio.portfolioSlices)) {
+      expect(venueAliases.has(slice.alias)).toBe(false);
+    }
+  });
+
   it("never puts a paginated table on a tick", () => {
     // `history` is the group that must not acquire an interval: these are the
     // "Load More" tables, and polling one refetches every page already scrolled.
@@ -96,7 +131,7 @@ describe("the query inventory", () => {
   });
 
   it("keys every slice by the name it responds under", () => {
-    for (const slices of [futures.futuresSlices, perps.perpsSlices]) {
+    for (const slices of [futures.futuresSlices, perps.perpsSlices, portfolio.portfolioSlices]) {
       for (const [name, slice] of Object.entries(slices)) {
         expect(name).toBe(slice.alias);
         // The alias has to appear in the field, or the response key will not
@@ -121,7 +156,13 @@ describe("document assembly", () => {
         entry[0].endsWith("Query") && typeof entry[1] === "string",
     );
 
-  const allDocuments = [...documentsOf(futures), ...documentsOf(perps)];
+  const allDocuments = [
+    ...documentsOf(futures),
+    ...documentsOf(perps),
+    ...documentsOf(portfolio),
+    ["PortfolioPnlWindow (futures)", portfolio.portfolioPnlWindowQuery("futures", 2)] as [string, string],
+    ["PortfolioPnlWindow (perps)", portfolio.portfolioPnlWindowQuery("perpetual", 3)] as [string, string],
+  ];
 
   it("builds a document for every exported query", () => {
     expect(allDocuments.length).toBeGreaterThan(20);

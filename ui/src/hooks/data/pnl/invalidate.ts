@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { PERPS_FUNDING_WINDOW_QK } from "../perps/usePerpsFundingWindow";
+import { PORTFOLIO_PNL_WINDOW_QK } from "../portfolio/usePortfolioPnlWindow";
 import { PORTFOLIO_REALIZED_PNL_QK } from "./usePortfolioRealizedPnl";
 import { PORTFOLIO_OPEN_EXPOSURE_QK } from "./usePortfolioUnrealizedPnl";
 
@@ -21,5 +22,6 @@ export async function invalidatePortfolioPnl(queryClient: QueryClient): Promise<
     queryClient.invalidateQueries({ queryKey: [PORTFOLIO_OPEN_EXPOSURE_QK] }),
     queryClient.invalidateQueries({ queryKey: [PORTFOLIO_REALIZED_PNL_QK] }),
     queryClient.invalidateQueries({ queryKey: [PERPS_FUNDING_WINDOW_QK] }),
+    queryClient.invalidateQueries({ queryKey: [PORTFOLIO_PNL_WINDOW_QK] }),
   ]);
 }
