@@ -95,10 +95,10 @@ resource "aws_cloudfront_distribution" "marketplace" {
     origin_id                = local.marketplace_origin_id
   }
   depends_on = [aws_s3_object.apex_hold]
-  # Hold page keeps the shared ACL. This distribution uses the exchange ACL
-  # when it serves the app and at least one country or region is listed.
+  # Hold page keeps the shared ACL. The trading app uses the exchange ACL when
+  # exchange_waf_create is on. exchange_geo_block does not detach it.
   http_version     = "http2and3"
-  web_acl_id       = local.exchange_geo_classify && var.apex_site != "hold" ? aws_wafv2_web_acl.exchange[0].arn : data.aws_wafv2_web_acl.bedrock_waf_cloudfront.arn
+  web_acl_id       = local.exchange_web_acl_arn != null && var.apex_site != "hold" ? local.exchange_web_acl_arn : data.aws_wafv2_web_acl.bedrock_waf_cloudfront.arn
   retain_on_delete = true
   enabled          = true
   is_ipv6_enabled  = true
@@ -208,11 +208,13 @@ resource "aws_cloudfront_origin_access_control" "marketplace" {
 #   apex_site "beta" - same beta distribution; the apex alias is added there
 # Cutover does not move the function or the ACL.
 #
-# exchange_geo_block is the master switch. Off, or both lists empty: every viewer gets hpdx_allowed=1.
+# exchange_waf_create owns the Web ACL. The listed countries and regions are always counted.
+# exchange_geo_block only changes the cookie. Off, or both lists empty: every viewer gets hpdx_allowed=1.
 # Crimean addresses that MaxMind codes as Russia are not covered. Russia is not listed.
 ################################
 locals {
   exchange_marketplace_stamps_geo = var.apex_site != "hold"
+  exchange_waf_enabled            = var.create_core && var.exchange_waf_create
   exchange_blocked_countries = [
     for code in var.exchange_blocked_countries : upper(trimspace(code))
   ]
@@ -225,13 +227,14 @@ locals {
     }
   ]
   exchange_geo_classify = var.exchange_geo_block && (length(local.exchange_blocked_countries) > 0 || length(local.exchange_blocked_regions) > 0)
+  exchange_web_acl_arn  = one(aws_wafv2_web_acl.exchange[*].arn)
 }
 
 resource "aws_wafv2_web_acl" "exchange" {
-  count       = var.create_core && local.exchange_geo_classify ? 1 : 0
+  count       = local.exchange_waf_enabled ? 1 : 0
   provider    = aws.use1
   name        = "${var.account_shortname}-exchange"
-  description = "Count restricted viewers of the hashpower.exchange trading UI. The page still loads."
+  description = "Count listed countries and regions on the trading app. exchange_geo_block only changes the hpdx_allowed cookie."
   scope       = "CLOUDFRONT"
 
   default_action {
@@ -265,7 +268,7 @@ resource "aws_wafv2_web_acl" "exchange" {
   dynamic "rule" {
     for_each = length(local.exchange_blocked_countries) > 0 ? [1] : []
     content {
-      name     = "CountRestrictedCountries"
+      name     = "RestrictedCountries"
       priority = 0
       action {
         count {}
@@ -277,7 +280,7 @@ resource "aws_wafv2_web_acl" "exchange" {
       }
       visibility_config {
         cloudwatch_metrics_enabled = true
-        metric_name                = "CountRestrictedCountries"
+        metric_name                = "RestrictedCountries"
         sampled_requests_enabled   = true
       }
     }
@@ -286,7 +289,7 @@ resource "aws_wafv2_web_acl" "exchange" {
   dynamic "rule" {
     for_each = length(local.exchange_blocked_regions) > 0 ? [1] : []
     content {
-      name     = "CountRestrictedRegions"
+      name     = "RestrictedRegions"
       priority = 1
       action {
         count {}
@@ -316,7 +319,7 @@ resource "aws_wafv2_web_acl" "exchange" {
       }
       visibility_config {
         cloudwatch_metrics_enabled = true
-        metric_name                = "CountRestrictedRegions"
+        metric_name                = "RestrictedRegions"
         sampled_requests_enabled   = true
       }
     }
@@ -338,15 +341,15 @@ resource "aws_wafv2_web_acl" "exchange" {
   )
 }
 
-# Counted requests only, into the account WAF log group that already exists for waf-bedrock-cloudfront.
+# Counted requests only. The rule action does not change with exchange_geo_block.
 data "aws_cloudwatch_log_group" "bedrock_waf" {
-  count    = var.create_core && local.exchange_geo_classify ? 1 : 0
+  count    = local.exchange_waf_enabled ? 1 : 0
   provider = aws.use1
   name     = "aws-waf-logs-bedrock-use1-1"
 }
 
 resource "aws_wafv2_web_acl_logging_configuration" "exchange" {
-  count                   = var.create_core && local.exchange_geo_classify ? 1 : 0
+  count                   = local.exchange_waf_enabled ? 1 : 0
   provider                = aws.use1
   log_destination_configs = [data.aws_cloudwatch_log_group.bedrock_waf[0].arn]
   resource_arn            = aws_wafv2_web_acl.exchange[0].arn

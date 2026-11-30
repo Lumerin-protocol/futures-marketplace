@@ -33,17 +33,26 @@ variable "apex_site" {
   }
 }
 
-# Master switch. Off sets hpdx_allowed=1 for every viewer and leaves the lists unused.
-# On classifies with the lists below. Both lists empty also sets the cookie to 1.
-# The ACL follows the trading-app distribution through the apex cutover.
+# Creates the exchange CloudFront Web ACL and attaches it to the trading-app distribution.
+# This is the only switch that creates or destroys that ACL.
+variable "exchange_waf_create" {
+  description = "Create the exchange Web ACL and attach it to the trading app. exchange_geo_block does not create or destroy this ACL."
+  type        = bool
+  default     = true
+}
+
+# The lists are always counted and logged. This switch only changes the cookie.
+# false: every viewer gets hpdx_allowed=1.
+# true: listed countries and regions get hpdx_allowed=0. The page still loads.
+# Both lists empty gives everyone hpdx_allowed=1.
 variable "exchange_geo_block" {
-  description = "When true, viewers in exchange_blocked_countries or exchange_blocked_regions receive hpdx_allowed=0. When false, every viewer receives hpdx_allowed=1."
+  description = "When true, viewers in exchange_blocked_countries or exchange_blocked_regions receive hpdx_allowed=0. When false, every viewer receives hpdx_allowed=1. The Web ACL still counts those viewers either way."
   type        = bool
   default     = false
 }
 
 variable "exchange_blocked_countries" {
-  description = "ISO 3166-1 alpha-2 codes that receive hpdx_allowed=0. US territories are separate codes (PR, GU, VI, AS, MP). Empty blocks no country."
+  description = "ISO 3166-1 alpha-2 codes counted by the exchange Web ACL. When exchange_geo_block is true they also receive hpdx_allowed=0. US territories are separate codes (PR, GU, VI, AS, MP). Empty matches no country."
   type        = list(string)
   default     = []
 
@@ -56,7 +65,7 @@ variable "exchange_blocked_countries" {
 }
 
 variable "exchange_blocked_regions" {
-  description = "Subdivisions that receive hpdx_allowed=0, written COUNTRY-REGION (CA-ON, UA-43). Empty blocks no region. Both lists empty means every viewer gets hpdx_allowed=1."
+  description = "Subdivisions counted by the exchange Web ACL, written COUNTRY-REGION (CA-ON, UA-43). When exchange_geo_block is true they also receive hpdx_allowed=0. Empty matches no region."
   type        = list(string)
   default     = []
 
