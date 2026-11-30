@@ -16,6 +16,9 @@ const Futures = safeLazy(() => import("./pages/futures/Futures").then((module) =
 const Leaderboard = safeLazy(() =>
   import("./pages/leaderboard/Leaderboard").then((module) => ({ default: module.Leaderboard })),
 );
+const Portfolio = safeLazy(() =>
+  import("./pages/portfolio/Portfolio").then((module) => ({ default: module.Portfolio })),
+);
 
 export const Router: FC = () => {
   return (
@@ -43,6 +46,14 @@ export const Router: FC = () => {
           <Route path="/" element={<Navigate to={PathName.Landing} replace />} />
           <Route path="/futures" element={<Navigate to="/trade/futures" replace />} />
           <Route path="/perpetual" element={<Navigate to="/trade/perpetual" replace />} />
+          <Route
+            path={PathName.Portfolio}
+            element={
+              <Web3ProviderLazy>
+                <Portfolio />
+              </Web3ProviderLazy>
+            }
+          />
           <Route
             path="/leaderboard"
             element={

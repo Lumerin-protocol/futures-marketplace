@@ -1,22 +1,44 @@
-import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueries, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import type { MarkRange } from "@hashpower/portfolio-margin";
-import { sumUnrealizedPnl, type UnrealizedLeg } from "../../../lib/portfolioPnl";
+import { legMarkPrice, sumUnrealizedPnl, type UnrealizedLeg } from "../../../lib/portfolioPnl";
 import { snapshotFedQueryOptions } from "../snapshot/config";
 import { readViaSnapshot } from "../snapshot/snapshotFed";
 import { useGetMarketPrice } from "../useGetMarketPrice";
 import { usePortfolioSnapshot } from "../usePortfolioSnapshot";
 import { aggregateVenuePnl, type VenuePnlAggregate } from "./aggregate";
 import type { OpenPositionLeg } from "./exposure";
-import { PNL_VENUES } from "./venues";
+import { PNL_VENUES, type ConfiguredPnlVenue } from "./venues";
 
 export const PORTFOLIO_OPEN_EXPOSURE_QK = "PortfolioOpenExposure";
 
 /**
- * Each leg at the mark its venue values it at: a futures expiry at its range for the side
- * held (a long at `low`, a short at `high`), perps at its own mark (the glide), the index
- * where a mark has not loaded, and a pinned settlement price once recorded.
+ * The query for one venue's open exposure, fed by that venue's snapshot tick.
+ *
+ * Shared by every reader of the open legs so they resolve to one cache entry per
+ * venue rather than each fetching the same rows.
  */
+export const openExposureQuery = (
+  qc: QueryClient,
+  venue: ConfiguredPnlVenue,
+  address: `0x${string}` | undefined,
+) => ({
+  queryKey: [PORTFOLIO_OPEN_EXPOSURE_QK, venue.id, address],
+  queryFn: () => {
+    if (!address) throw new Error("openExposureQuery: address is required");
+    return readViaSnapshot(qc, venue.id, [PORTFOLIO_OPEN_EXPOSURE_QK, venue.id, address], () =>
+      venue.fetchOpenExposure({
+        address,
+        subgraphUrl: venue.subgraphUrl,
+        quantityScale: venue.quantityScale,
+      }),
+    );
+  },
+  enabled: !!address,
+  ...snapshotFedQueryOptions,
+});
+
+/** Each leg at the mark its venue values it at (see `legMarkPrice`). */
 const priceLegs = (
   legs: OpenPositionLeg[],
   isPerps: boolean,
@@ -24,18 +46,12 @@ const priceLegs = (
   perpsMark: bigint | undefined,
   markRanges: ReadonlyMap<bigint, MarkRange> | undefined,
 ): UnrealizedLeg[] =>
-  legs.map((leg) => {
-    const range = leg.expirationAt !== undefined ? markRanges?.get(leg.expirationAt) : undefined;
-    const live = isPerps
-      ? (perpsMark ?? index)
-      : ((leg.netQuantity > 0n ? range?.low : range?.high) ?? index);
-    return {
-      netQuantity: leg.netQuantity,
-      entryPrice: leg.entryPrice,
-      markPrice: leg.settlementPrice ?? live,
-      quantityScale: leg.quantityScale,
-    };
-  });
+  legs.map((leg) => ({
+    netQuantity: leg.netQuantity,
+    entryPrice: leg.entryPrice,
+    markPrice: legMarkPrice(leg, isPerps, index, perpsMark, markRanges),
+    quantityScale: leg.quantityScale,
+  }));
 
 /**
  * The account's unrealized PnL on open positions, summed across venues.
@@ -52,25 +68,7 @@ export function usePortfolioUnrealizedPnl(
   const qc = useQueryClient();
 
   const results = useQueries({
-    queries: PNL_VENUES.map((venue) => ({
-      queryKey: [PORTFOLIO_OPEN_EXPOSURE_QK, venue.id, address],
-      queryFn: () => {
-        if (!address) throw new Error("usePortfolioUnrealizedPnl: address is required");
-        return readViaSnapshot(
-          qc,
-          venue.id,
-          [PORTFOLIO_OPEN_EXPOSURE_QK, venue.id, address],
-          () =>
-            venue.fetchOpenExposure({
-              address,
-              subgraphUrl: venue.subgraphUrl,
-              quantityScale: venue.quantityScale,
-            }),
-        );
-      },
-      enabled: !!address,
-      ...snapshotFedQueryOptions,
-    })),
+    queries: PNL_VENUES.map((venue) => openExposureQuery(qc, venue, address)),
   });
 
   const venueIds = useMemo(() => PNL_VENUES.map((venue) => venue.id), []);

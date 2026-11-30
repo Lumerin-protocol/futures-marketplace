@@ -8,6 +8,8 @@
  * legs, not touching this file.
  */
 
+import type { MarkRange } from "@hashpower/portfolio-margin";
+
 /** Trailing window the header's realized PnL covers. */
 export const REALIZED_PNL_WINDOW_DAYS = 30;
 
@@ -42,6 +44,35 @@ export interface UnrealizedLeg {
    * futures contracts, `QUANTITY_SCALE` for 6-decimal perps quantities.
    */
   quantityScale: bigint;
+}
+
+/** An open leg as the subgraph reports it, before a mark is applied. */
+export interface MarkableLeg {
+  /** Signed: positive = long, negative = short. */
+  netQuantity: bigint;
+  /** Set once the venue pins a price for this leg, which freezes its PnL. */
+  settlementPrice: bigint | null;
+  /** The futures expiry the leg settles at; perps have none. */
+  expirationAt?: bigint;
+}
+
+/**
+ * The price a leg is valued at, as its venue values it: a pinned settlement price
+ * once recorded; otherwise perps at its own mark (the glide) and a futures expiry at
+ * its range for the side held (a long at `low`, a short at `high`); the index
+ * wherever a mark has not loaded.
+ */
+export function legMarkPrice(
+  leg: MarkableLeg,
+  isPerps: boolean,
+  index: bigint,
+  perpsMark: bigint | undefined,
+  markRanges: ReadonlyMap<bigint, MarkRange> | undefined,
+): bigint {
+  if (leg.settlementPrice !== null) return leg.settlementPrice;
+  if (isPerps) return perpsMark ?? index;
+  const range = leg.expirationAt !== undefined ? markRanges?.get(leg.expirationAt) : undefined;
+  return (leg.netQuantity > 0n ? range?.low : range?.high) ?? index;
 }
 
 /**
