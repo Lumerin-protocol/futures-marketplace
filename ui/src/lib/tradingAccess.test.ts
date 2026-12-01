@@ -18,33 +18,13 @@ describe("readCookie", () => {
 });
 
 describe("isTradingAllowed", () => {
-  test("only the exact value 1 is allowed", () => {
-    expect(isTradingAllowed("1", "dev.hashpower.exchange")).toBe(true);
-    expect(isTradingAllowed("1", "beta.hashpower.exchange")).toBe(true);
-    expect(isTradingAllowed("1", "localhost")).toBe(true);
+  test("only an explicit 0 shows the banner", () => {
+    expect(isTradingAllowed("0")).toBe(false);
   });
 
-  test("0, missing, and any other value are restricted", () => {
-    for (const value of ["0", "", "true", "yes", "10", " 1"]) {
-      expect(isTradingAllowed(value, "beta.hashpower.exchange")).toBe(false);
-      expect(isTradingAllowed(value, "dev.hashpower.exchange")).toBe(false);
+  test("a missing cookie and any other value keep the banner hidden", () => {
+    for (const value of [null, "1", "", "true", "yes", "10", " 1"]) {
+      expect(isTradingAllowed(value)).toBe(true);
     }
-    expect(isTradingAllowed(null, "beta.hashpower.exchange")).toBe(false);
-    expect(isTradingAllowed(null, "dev.hashpower.exchange")).toBe(false);
-    expect(isTradingAllowed(null, "hashpower.exchange")).toBe(false);
-  });
-
-  test("a missing cookie is allowed only on localhost and 127.0.0.1", () => {
-    expect(isTradingAllowed(null, "localhost")).toBe(true);
-    expect(isTradingAllowed(null, "127.0.0.1")).toBe(true);
-    expect(isTradingAllowed(null, "::1")).toBe(false);
-    expect(isTradingAllowed(null, "localhost.example")).toBe(false);
-  });
-
-  test("an explicit cookie still restricts local dev", () => {
-    expect(isTradingAllowed("0", "localhost")).toBe(false);
-    expect(isTradingAllowed("0", "127.0.0.1")).toBe(false);
-    expect(isTradingAllowed("", "localhost")).toBe(false);
-    expect(isTradingAllowed("true", "127.0.0.1")).toBe(false);
   });
 });

@@ -1,13 +1,10 @@
 /**
  * Jurisdiction signal for the exchange banner.
  *
- * CloudFront stamps `hpdx_allowed`. Only the exact value "1" hides the banner.
- * `0`, a missing cookie, and any other value show it. The UI does not keep a
- * country list — the cookie is the only signal, and it fails closed.
- *
- * Local dev is the one exception: on localhost or 127.0.0.1 a missing cookie
- * hides the banner, so `npm start` works without the WAF. An explicit value
- * other than "1" still shows it there.
+ * CloudFront stamps `hpdx_allowed`. The banner is drawn only when that cookie
+ * is exactly "0". A missing cookie has no value yet — the WAF may set it on
+ * the next response — so it does not show the banner. "1" and any other value
+ * hide it too. The UI does not keep a country list.
  *
  * The banner is a notice only. It does not disable trading.
  */
@@ -32,20 +29,14 @@ export function readCookie(cookieHeader: string, name: string): string | null {
   return null;
 }
 
-export function isLocalDevHostname(hostname: string): boolean {
-  return hostname === "localhost" || hostname === "127.0.0.1";
-}
-
-export function isTradingAllowed(cookieValue: string | null, hostname: string): boolean {
-  if (cookieValue === "1") return true;
-  if (cookieValue === null && isLocalDevHostname(hostname)) return true;
-  return false;
+/** Banner stays hidden unless the cookie is the explicit restricted value. */
+export function isTradingAllowed(cookieValue: string | null): boolean {
+  return cookieValue !== "0";
 }
 
 export function readTradingAllowed(): boolean {
-  if (typeof document === "undefined") return false;
-  const hostname = typeof location === "undefined" ? "" : location.hostname;
-  return isTradingAllowed(readCookie(document.cookie, TRADING_ACCESS_COOKIE), hostname);
+  if (typeof document === "undefined") return true;
+  return isTradingAllowed(readCookie(document.cookie, TRADING_ACCESS_COOKIE));
 }
 
 export function subscribeTradingAccess(listener: (allowed: boolean) => void): () => void {
