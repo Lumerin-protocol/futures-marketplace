@@ -1,7 +1,7 @@
 import { css, styled } from "next-yak";
 import type { ReactNode } from "react";
-import { formatMarginRatio, marginStatusCopy, RESTRICTED_STATUS_COPY, type MarginTier } from "../../lib/marginRisk";
-import { formatSignedUsdc, formatUsdc, pnlColor } from "../../lib/portfolio/format";
+import { formatMarginRatio, marginStatusCopy, RESTRICTED_STATUS_COPY } from "../../lib/marginRisk";
+import { formatSignedUsdc, formatSignedUsdcFine, formatUsdc, pnlColor } from "../../lib/portfolio/format";
 import { PORTFOLIO_HINTS } from "../../lib/portfolio/hints";
 import type {
   Loadable,
@@ -14,22 +14,12 @@ import { PERIOD_LABELS } from "../../lib/portfolio/periods";
 import { tokens } from "../../styles/tokens";
 import { Metric } from "./Metric";
 import { CardSurface } from "./PortfolioCard";
-
-const TIER_LABELS: Record<MarginTier, string> = {
-  healthy: "Healthy",
-  caution: "Caution",
-  danger: "Danger",
-  liquidatable: "Liquidatable",
-};
-
-/** The account panel's tier colours, so the two pages agree on what a state looks like. */
-const tierColor = (tier: MarginTier): string => {
-  if (tier === "liquidatable" || tier === "danger") return tokens.trading.short;
-  if (tier === "caution") return tokens.trading.highlight;
-  return tokens.trading.long;
-};
+import { TIER_LABELS, tierColor } from "./tier";
 
 const VENUE_LABELS: Record<PortfolioVenue, string> = { futures: "Futures", perpetual: "Perps" };
+
+/** 0.01 USDC in payment-token units. */
+const CENT = 10_000n;
 
 const venueSplit = (perVenue: Partial<Record<PortfolioVenue, bigint>>): string | undefined => {
   const parts = (Object.keys(VENUE_LABELS) as PortfolioVenue[]).flatMap((venue) => {
@@ -103,7 +93,7 @@ export const AccountStrip = ({ account, pnl, period, liquidationPrice, actions }
           color={pnlColor(realized?.net ?? null)}
           sub={
             realized
-              ? `Incl. fees ${formatSignedUsdc(-realized.fees)} · funding ${formatSignedUsdc(realized.funding)}`
+              ? `Incl. fees ${formatSignedUsdcFine(-realized.fees)} · funding ${formatSignedUsdcFine(realized.funding)}`
               : undefined
           }
           isLoading={pnl.isLoading}
@@ -140,11 +130,12 @@ export const AccountStrip = ({ account, pnl, period, liquidationPrice, actions }
           Account debt {formatUsdc(figures.accountDebt)} USDC. {PORTFOLIO_HINTS.accountDebt}
         </WarningNote>
       )}
-      {figures?.unsettledFunding != null && figures.unsettledFunding !== 0n && (
+      {/* Dust is left to the funding card, which shows the exact amount accruing. */}
+      {figures?.unsettledFunding != null && (figures.unsettledFunding >= CENT || figures.unsettledFunding <= -CENT) && (
         <InfoLine>
           Unsettled Perpetuals funding{" "}
           <strong style={{ color: pnlColor(figures.unsettledFunding) }}>
-            {formatSignedUsdc(figures.unsettledFunding)}
+            {formatSignedUsdcFine(figures.unsettledFunding)}
           </strong>{" "}
           USDC. It reaches the balance with the next trade on that position.
         </InfoLine>

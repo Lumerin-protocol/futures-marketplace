@@ -3,7 +3,7 @@ import { styled } from "next-yak";
 import { Link, useLocation, useNavigate } from "react-router";
 import { tokens } from "../styles/tokens";
 import { Skeleton } from "./Skeleton";
-import { ArrowBackIcon, EmojiEventsOutlinedIcon } from "./icons";
+import { ArrowBackIcon, EmojiEventsOutlinedIcon, WorkOutlineIcon } from "./icons";
 import { safeLazy } from "../utils/safeLazy";
 import { PathName } from "../types/types";
 import HpdxLogomark from "../images/icons/hpdx-logomark.svg?react";
@@ -13,20 +13,16 @@ const HeaderConnectLazy = safeLazy(() =>
   import("./HeaderConnect").then((module) => ({ default: module.HeaderConnect })),
 );
 
-/**
- * Pages outside the trading view, which title the header while open. Portfolio has
- * no nav entry: it opens from the account panel's Details button.
- */
-const SECTION_TITLES: Partial<Record<string, string>> = {
-  [PathName.Portfolio]: "Portfolio",
-  [PathName.Leaderboard]: "Leaderboard",
-};
+/** Pages outside the trading view. Each titles the header while open and is linked from the others. */
+const SECTIONS = [
+  { path: PathName.Portfolio, title: "Portfolio", Icon: WorkOutlineIcon },
+  { path: PathName.Leaderboard, title: "Leaderboard", Icon: EmojiEventsOutlinedIcon },
+] as const;
 
 export const Header = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const sectionTitle = SECTION_TITLES[location.pathname];
-  const isLeaderboardActive = location.pathname === PathName.Leaderboard;
+  const activeSection = SECTIONS.find((section) => section.path === location.pathname);
 
   const handleLogoClick = () => {
     navigate("/");
@@ -37,8 +33,8 @@ export const Header = () => {
       <TitleWrapper>
         <Logo aria-label="HPDX" onClick={handleLogoClick} />
         <BrandName onClick={handleLogoClick}>
-          {sectionTitle ? (
-            <SectionTitle>{sectionTitle}</SectionTitle>
+          {activeSection ? (
+            <SectionTitle>{activeSection.title}</SectionTitle>
           ) : (
             <>
               <FullBrand>HashPower Derivatives Exchange</FullBrand>
@@ -48,20 +44,20 @@ export const Header = () => {
         </BrandName>
       </TitleWrapper>
       <Nav>
-        {sectionTitle && (
+        {activeSection && (
           <BackButton to={PathName.Landing} aria-label="Back to Trading">
             <ArrowBackIcon fontSize="small" />
             Back
           </BackButton>
         )}
-        {!isLeaderboardActive && (
-          <NavLink to={PathName.Leaderboard} aria-label="Leaderboard">
+        {SECTIONS.filter((section) => section !== activeSection).map(({ path, title, Icon }) => (
+          <NavLink key={path} to={path} aria-label={title}>
             <NavIcon>
-              <EmojiEventsOutlinedIcon fontSize="small" />
+              <Icon fontSize="small" />
             </NavIcon>
-            <NavLabel>Leaderboard</NavLabel>
+            <NavLabel>{title}</NavLabel>
           </NavLink>
-        )}
+        ))}
       </Nav>
       {/* Local boundary so loading this chunk *and* the wagmi/appkit provider
           it needs only shows a small inline spinner here, instead of

@@ -1,12 +1,14 @@
 import { useMemo } from "react";
+import { thresholdsFromShocks } from "../../../lib/marginRisk";
 import type {
   Loadable,
   PortfolioAccount,
   PortfolioOverview,
   PortfolioPeriod,
   PortfolioRiskSummary,
+  ScenarioRow,
 } from "../../../lib/portfolio/model";
-import { summarizeRisk } from "../../../lib/portfolio/risk";
+import { stressTest, summarizeRisk } from "../../../lib/portfolio/risk";
 import { usePortfolioUnrealizedPnl } from "../pnl/usePortfolioUnrealizedPnl";
 import { useFuturesSnapshot } from "../snapshot/futuresSnapshot";
 import { usePerpsSnapshot } from "../snapshot/perpsSnapshot";
@@ -17,6 +19,7 @@ import { useMarginRisk } from "../useMarginRisk";
 import { usePortfolioActivity } from "./usePortfolioActivity";
 import { usePortfolioCoverage } from "./usePortfolioCoverage";
 import { usePortfolioLegs } from "./usePortfolioLegs";
+import { usePortfolioOrders } from "./usePortfolioOrders";
 import { usePortfolioPnlWindow } from "./usePortfolioPnlWindow";
 import { useUnsettledFunding } from "./useUnsettledFunding";
 
@@ -25,7 +28,9 @@ import { useUnsettledFunding } from "./useUnsettledFunding";
  *
  * Mostly a composition of what the trading page already reads, so the two pages
  * share cache entries and report the same figures. The only new reads are the
- * period's PnL window, the unsettled perps funding and the coverage dates.
+ * period's PnL window (which also carries its funding and closed positions), the
+ * unsettled perps funding and the coverage dates; open orders and scenarios come
+ * from data already loaded.
  */
 export function useLivePortfolioOverview(
   address: `0x${string}` | undefined,
@@ -45,9 +50,10 @@ export function useLivePortfolioOverview(
   const { data: index } = useGetMarketPrice();
 
   const legs = usePortfolioLegs(address);
-  const { pnl, funding } = usePortfolioPnlWindow(address, period);
+  const { pnl, funding, closed } = usePortfolioPnlWindow(address, period);
   const activity = usePortfolioActivity(address);
   const coverage = usePortfolioCoverage();
+  const orders = usePortfolioOrders(address, { snapshot: thresholds.snapshot, params: thresholds.params, index });
 
   const collateral = balance.data as bigint | undefined;
   const accountDebt = thresholds.snapshot?.accountDebt;
@@ -114,5 +120,22 @@ export function useLivePortfolioOverview(
     thresholds.params,
   ]);
 
-  return { account, legs, risk, pnl, activity, funding, coverage };
+  const { snapshot: marginSnapshot, params: marginParams } = thresholds;
+  const marginLoading = thresholds.isLoading;
+  const marginError = thresholds.isError;
+  const scenarios = useMemo<Loadable<ScenarioRow[]>>(() => {
+    if (!marginSnapshot || !marginParams || index === undefined || index === 0n) {
+      return { data: null, isLoading: marginLoading, isRefreshing: false, isError: marginError };
+    }
+    // The same shocks the account strip's margin ratio is computed with.
+    const shocks = { imSpotShock: marginParams.imSpotShock, mmSpotShock: marginParams.mmSpotShock };
+    return {
+      data: stressTest(marginSnapshot, marginParams, index, shocks, thresholdsFromShocks(shocks)),
+      isLoading: false,
+      isRefreshing: false,
+      isError: false,
+    };
+  }, [marginSnapshot, marginParams, marginLoading, marginError, index]);
+
+  return { account, legs, risk, pnl, activity, funding, closed, orders, scenarios, coverage };
 }

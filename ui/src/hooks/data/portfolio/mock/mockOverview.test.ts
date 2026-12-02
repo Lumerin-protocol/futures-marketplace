@@ -43,6 +43,47 @@ describe("buildMockOverview", () => {
     for (const event of events) expect(event.time).toBeGreaterThanOrEqual(start);
   });
 
+  test.each(PORTFOLIO_PERIODS)("%s: closed positions all closed inside the period, each netting fees and funding", (period) => {
+    const { closed, pnl } = buildMockOverview(period, NOW);
+    const positions = closed.data ?? [];
+    const start = pnl.data?.start ?? 0;
+    expect(positions.length).toBeGreaterThan(0);
+    for (const position of positions) {
+      expect(position.closedAt).toBeGreaterThanOrEqual(start);
+      expect(position.openedAt).toBeLessThanOrEqual(position.closedAt);
+      expect(position.net).toBe(position.realizedPnl - position.fees + position.funding);
+      expect(position.isLong).not.toBeNull();
+    }
+  });
+
+  test("each closed position's price PnL is its size times the move from entry to exit", () => {
+    for (const position of buildMockOverview("ytd", NOW).closed.data ?? []) {
+      const side = position.isLong ? 1n : -1n;
+      const expected = ((position.exitPrice - position.entryPrice) * position.size * side) / position.quantityScale;
+      const drift = position.realizedPnl - expected;
+      // Only the rounding of the two average prices separates them.
+      const tolerance = (10n * position.size) / position.quantityScale + 10n;
+      expect(drift < 0n ? -drift : drift).toBeLessThanOrEqual(tolerance);
+    }
+  });
+
+  test("the unmoved scenario is the account strip's own equity, margin ratio and tier", () => {
+    const { account, scenarios } = buildMockOverview("30d", NOW);
+    const unmoved = (scenarios.data ?? []).find((row) => row.move === 0);
+    expect(unmoved?.equity).toBe(account.data?.equity);
+    expect(unmoved?.ratioPercent).toBe(account.data?.ratioPercent);
+    expect(unmoved?.tier).toBe(account.data?.tier);
+    expect(unmoved?.pnlChange).toBe(0n);
+  });
+
+  test("the resting orders hold initial margin, and the strip's IM includes it", () => {
+    const { account, orders } = buildMockOverview("30d", NOW);
+    expect(orders.data?.orders).toHaveLength(4);
+    const held = orders.data?.marginHeld ?? 0n;
+    expect(held).toBeGreaterThan(0n);
+    expect(held).toBeLessThan(account.data?.initialMargin ?? 0n);
+  });
+
   test("is deterministic", () => {
     expect(buildMockOverview("ytd", NOW).pnl.data?.total).toEqual(buildMockOverview("ytd", NOW).pnl.data?.total);
   });

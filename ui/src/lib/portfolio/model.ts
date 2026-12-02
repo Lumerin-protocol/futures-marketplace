@@ -96,6 +96,74 @@ export interface PortfolioRiskSummary {
   leverage: number | null;
 }
 
+/** The account repriced at one hashprice index move, every mark moving with it. */
+export interface ScenarioRow {
+  /** Fractional index move: −0.1 = 10% lower. */
+  move: number;
+  index: bigint;
+  /** Unrealized PnL change from the current index. */
+  pnlChange: bigint;
+  equity: bigint;
+  maintenanceMargin: bigint;
+  ratioPercent: number | null;
+  tier: MarginTier;
+}
+
+/** One resting order, valued at its own price. */
+export interface OpenOrder {
+  id: string;
+  venue: PortfolioVenue;
+  instrument: Instrument;
+  isBuy: boolean;
+  price: bigint;
+  /** Still resting, in the venue's units. */
+  remaining: bigint;
+  /** As placed. */
+  original: bigint;
+  filled: bigint;
+  quantityScale: bigint;
+  /** `remaining × price`. */
+  notional: bigint;
+  /** Unix seconds. */
+  createdAt: number;
+}
+
+export interface PortfolioOrders {
+  orders: OpenOrder[];
+  /** Initial margin the resting orders add on top of the positions; `null` until the margin snapshot loads. */
+  marginHeld: bigint | null;
+}
+
+/** A position that was opened, possibly added to and reduced, and is now flat. */
+export interface ClosedPosition {
+  id: string;
+  venue: PortfolioVenue;
+  instrument: Instrument;
+  /** From the opening trade; `null` if the indexer has none. */
+  isLong: boolean | null;
+  /** Largest size the position reached, in the venue's units. */
+  size: bigint;
+  quantityScale: bigint;
+  /** Average entry and exit prices. */
+  entryPrice: bigint;
+  exitPrice: bigint;
+  /** Unix seconds. */
+  openedAt: number;
+  closedAt: number;
+  /** Price PnL, before fees and funding. */
+  realizedPnl: bigint;
+  /** Trading and liquidation fees. Positive = paid. */
+  fees: bigint;
+  /** Perps funding settled while it was open. Positive = received. */
+  funding: bigint;
+  /** `realizedPnl − fees + funding`: what decides a win. */
+  net: bigint;
+  /** Some of it was closed by liquidation. */
+  liquidated: boolean;
+  /** A futures position closed by settlement at expiry. */
+  settled: boolean;
+}
+
 /** Realized PnL over a period and what it is made of. `net = realized − fees + funding`. */
 export interface PnlBreakdown {
   /** Price PnL, as both indexers report it. Perps drift is already inside it. */
@@ -172,5 +240,9 @@ export interface PortfolioOverview {
   activity: Loadable<ActivityItem[]>;
   /** Every perps funding settlement in the period. */
   funding: Loadable<FundingEvent[]>;
+  /** Positions that closed in the period. */
+  closed: Loadable<ClosedPosition[]>;
+  orders: Loadable<PortfolioOrders>;
+  scenarios: Loadable<ScenarioRow[]>;
   coverage: PortfolioCoverage | null;
 }

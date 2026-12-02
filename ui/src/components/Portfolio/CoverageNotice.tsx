@@ -3,6 +3,8 @@ import { styled } from "next-yak";
 import type { PortfolioCoverage } from "../../lib/portfolio/model";
 import { tokens } from "../../styles/tokens";
 
+const DAY_SECONDS = 86_400;
+
 const formatUtc = (seconds: number): string =>
   `${new Date(seconds * 1000).toLocaleString("en-GB", {
     day: "numeric",
@@ -32,8 +34,9 @@ export const CoverageNotice = ({ coverage, periodStart }: CoverageNoticeProps) =
   const latest = Math.max(...starts);
   if (periodStart >= latest) return null;
 
+  // Indexers deployed together start minutes apart; only a real gap is worth naming each venue for.
   const since =
-    futures !== undefined && perps !== undefined && futures !== perps
+    futures !== undefined && perps !== undefined && Math.abs(futures - perps) >= DAY_SECONDS
       ? `History starts ${formatUtc(futures)} on Futures and ${formatUtc(perps)} on Perpetuals.`
       : `History starts ${formatUtc(latest)}.`;
 
