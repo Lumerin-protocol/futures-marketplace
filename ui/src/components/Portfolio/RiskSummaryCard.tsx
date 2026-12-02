@@ -1,10 +1,11 @@
 import { styled } from "next-yak";
 import { formatHashrate, formatSignedPercent, formatSignedUsdc, formatUsdc } from "../../lib/portfolio/format";
 import { PORTFOLIO_HINTS } from "../../lib/portfolio/hints";
-import type { Loadable, PortfolioRiskSummary } from "../../lib/portfolio/model";
+import type { Loadable, PortfolioRiskSummary, ScenarioRow } from "../../lib/portfolio/model";
 import { tokens } from "../../styles/tokens";
 import { Metric } from "./Metric";
 import { PortfolioCard } from "./PortfolioCard";
+import { WhatIf } from "./WhatIf";
 
 const abs = (value: bigint) => (value < 0n ? -value : value);
 
@@ -26,7 +27,12 @@ function liquidationCell(risk: PortfolioRiskSummary) {
   };
 }
 
-export const RiskSummaryCard = ({ risk }: { risk: Loadable<PortfolioRiskSummary> }) => {
+interface RiskSummaryCardProps {
+  risk: Loadable<PortfolioRiskSummary>;
+  scenarios: Loadable<ScenarioRow[]>;
+}
+
+export const RiskSummaryCard = ({ risk, scenarios }: RiskSummaryCardProps) => {
   const data = risk.data;
   const liquidation = data ? liquidationCell(data) : null;
   const loading = risk.isLoading;
@@ -64,7 +70,7 @@ export const RiskSummaryCard = ({ risk }: { risk: Loadable<PortfolioRiskSummary>
           isLoading={loading}
         />
       </Grid>
-      <Footnote>Margin is shared by Futures and Perpetuals, so the account has one liquidation level.</Footnote>
+      <WhatIf scenarios={scenarios} risk={data} />
     </PortfolioCard>
   );
 };
@@ -73,11 +79,4 @@ const Grid = styled.div`
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1.1rem 1.25rem;
-`;
-
-const Footnote = styled.p`
-  margin: auto 0 0;
-  font-size: 0.7rem;
-  line-height: 1.4;
-  color: ${tokens.text.muted};
 `;

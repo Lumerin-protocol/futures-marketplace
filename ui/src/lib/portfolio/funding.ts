@@ -16,6 +16,42 @@ export interface FundingSummary {
   net: bigint;
 }
 
+/** One UTC day of settlements. */
+export interface FundingDay {
+  /** Unix seconds of the UTC midnight that starts the day. */
+  day: number;
+  count: number;
+  received: bigint;
+  /** A magnitude. */
+  paid: bigint;
+  net: bigint;
+  /** Net funding from the period start to the end of this day. */
+  runningTotal: bigint;
+}
+
+const DAY_SECONDS = 86_400;
+
+/** Settlements summed per UTC day, newest day first: an active account settles at every trade. */
+export function fundingByDay(events: readonly FundingEvent[]): FundingDay[] {
+  const days = new Map<number, FundingDay>();
+  for (const event of events) {
+    const day = Math.floor(event.time / DAY_SECONDS) * DAY_SECONDS;
+    const row = days.get(day) ?? { day, count: 0, received: 0n, paid: 0n, net: 0n, runningTotal: 0n };
+    row.count += 1;
+    if (event.amount > 0n) row.received += event.amount;
+    else row.paid -= event.amount;
+    row.net += event.amount;
+    days.set(day, row);
+  }
+  let running = 0n;
+  const chronological = [...days.values()].sort((a, b) => a.day - b.day);
+  for (const row of chronological) {
+    running += row.net;
+    row.runningTotal = running;
+  }
+  return chronological.reverse();
+}
+
 /** The funding table's rows and totals, in whatever order the events arrive. */
 export function summarizeFunding(events: readonly FundingEvent[]): FundingSummary {
   const chronological = [...events].sort((a, b) => a.time - b.time || a.id.localeCompare(b.id));

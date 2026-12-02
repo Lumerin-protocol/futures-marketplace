@@ -1,9 +1,9 @@
 import { styled } from "next-yak";
 import { tokens } from "../../styles/tokens";
 
-/** Long / Short, in the trading tables' badge style. */
-export const SideBadge = ({ isLong }: { isLong: boolean }) => (
-  <Badge $isLong={isLong}>{isLong ? "Long" : "Short"}</Badge>
+/** Long / Short (or an order's Buy / Sell), in the trading tables' badge style. */
+export const SideBadge = ({ isLong, label }: { isLong: boolean; label?: string }) => (
+  <Badge $isLong={isLong}>{label ?? (isLong ? "Long" : "Short")}</Badge>
 );
 
 const Badge = styled.span<{ $isLong: boolean }>`

@@ -30,6 +30,14 @@ export const PORTFOLIO_HINTS = {
   recentActivity: "The account's latest trades on both venues. Realized PnL is net of the trade's fees.",
   funding:
     "Every Perpetuals funding payment in the period. Funding accrues continuously and moves to or from the balance when the position changes (a trade, liquidation or forced close), so each row settles everything accrued since the previous one.",
+  closedPositions:
+    "Positions that went back to flat in the period, on both venues. Net PnL is after trading and liquidation fees, with Perpetuals funding. A position still open is not listed even if part of it was closed; that part already counts in realized PnL.",
+  winRate: "Share of closed positions whose net PnL, after fees and funding, is above zero. A break-even position counts against it.",
+  profitFactor: "Net gains of the winning positions divided by net losses of the losing ones. Above 1 means the wins outweigh the losses.",
+  openOrders:
+    "Orders resting on both venues. They hold initial margin until they fill or are cancelled, which is why margin used can exceed what the positions alone need.",
+  scenarios:
+    "Drag to reprice the whole account at a hashprice index move, with the margin engine's own model and every position moving with its own mark. Resting orders, funding owed and account debt stay as they are now. The bar's colour is the margin status at each move.",
 } as const;
 
 export type PortfolioHint = keyof typeof PORTFOLIO_HINTS;

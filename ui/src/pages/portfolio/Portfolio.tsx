@@ -4,10 +4,12 @@ import { useSearchParams } from "react-router";
 import { useAccount } from "wagmi";
 import { AccountActions } from "../../components/Portfolio/AccountActions";
 import { AccountStrip } from "../../components/Portfolio/AccountStrip";
+import { ClosedPositionsCard } from "../../components/Portfolio/ClosedPositionsCard";
 import { CoverageNotice } from "../../components/Portfolio/CoverageNotice";
 import { CumulativePnlCard } from "../../components/Portfolio/CumulativePnlCard";
 import { ExposureCard } from "../../components/Portfolio/ExposureCard";
 import { FundingCard } from "../../components/Portfolio/FundingCard";
+import { OpenOrdersCard } from "../../components/Portfolio/OpenOrdersCard";
 import { OpenPositionsCard } from "../../components/Portfolio/OpenPositionsCard";
 import { RecentActivityCard } from "../../components/Portfolio/RecentActivityCard";
 import { RiskSummaryCard } from "../../components/Portfolio/RiskSummaryCard";
@@ -90,10 +92,15 @@ export const Portfolio = () => {
               <OpenPositionsCard legs={overview.legs} />
             </Column>
             <Column>
-              <RiskSummaryCard risk={overview.risk} />
+              <RiskSummaryCard risk={overview.risk} scenarios={overview.scenarios} />
               <ExposureCard legs={overview.legs} risk={overview.risk} />
             </Column>
           </Grid>
+
+          {/* Its own row: a busy book runs to dozens of orders, which would stretch the cards beside it. */}
+          <OpenOrdersCard orders={overview.orders} />
+
+          <ClosedPositionsCard key={`closed-${period}`} closed={overview.closed} period={period} />
 
           <RecentActivityCard activity={overview.activity} />
 

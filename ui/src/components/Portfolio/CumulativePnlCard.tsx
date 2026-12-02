@@ -1,5 +1,5 @@
 import { styled } from "next-yak";
-import { formatSignedUsdc, pnlColor } from "../../lib/portfolio/format";
+import { formatSignedUsdc, formatSignedUsdcFine, pnlColor } from "../../lib/portfolio/format";
 import { PORTFOLIO_HINTS } from "../../lib/portfolio/hints";
 import type { Loadable, PortfolioPeriod, PortfolioPnlWindow } from "../../lib/portfolio/model";
 import { PERIOD_LABELS } from "../../lib/portfolio/periods";
@@ -37,8 +37,8 @@ export const CumulativePnlCard = ({ pnl, period }: CumulativePnlCardProps) => {
           </span>
           <span>
             <span>Trading {formatSignedUsdc(data.total.realized)}</span>
-            <span>Fees {formatSignedUsdc(-data.total.fees)}</span>
-            <span>Funding {formatSignedUsdc(data.total.funding)}</span>
+            <span>Fees {formatSignedUsdcFine(-data.total.fees)}</span>
+            <span>Funding {formatSignedUsdcFine(data.total.funding)}</span>
           </span>
         </Breakdown>
       </>

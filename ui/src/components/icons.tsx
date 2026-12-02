@@ -3,6 +3,7 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   ArrowTopRightOnSquareIcon,
+  BriefcaseIcon,
   BuildingOfficeIcon,
   FlagIcon,
   ForwardIcon,
@@ -91,6 +92,7 @@ export const ShowChartIcon = wrap(ShowChart, "ShowChartIcon");
 export const EastIcon = wrap(ArrowRightIcon, "EastIcon");
 export const OpenInNewIcon = wrap(ArrowTopRightOnSquareIcon, "OpenInNewIcon");
 export const EmojiEventsOutlinedIcon = wrap(TrophyIcon, "EmojiEventsOutlinedIcon");
+export const WorkOutlineIcon = wrap(BriefcaseIcon, "WorkOutlineIcon");
 export const ArrowBackIcon = wrap(ArrowLeftIcon, "ArrowBackIcon");
 export const HelpOutlineIcon = wrap(QuestionMarkCircleIcon, "HelpOutlineIcon");
 export const HelpIcon = wrap(QuestionMarkCircleIcon, "HelpIcon");

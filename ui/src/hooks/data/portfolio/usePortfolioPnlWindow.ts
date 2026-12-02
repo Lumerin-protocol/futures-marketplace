@@ -1,15 +1,27 @@
 import { type UseQueryResult, useQueries } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
-import type { FundingEvent, Loadable, PortfolioPeriod, PortfolioPnlWindow } from "../../../lib/portfolio/model";
+import { toClosedPosition } from "../../../lib/portfolio/closed";
+import type {
+  ClosedPosition,
+  FundingEvent,
+  Loadable,
+  PortfolioPeriod,
+  PortfolioPnlWindow,
+  PortfolioVenue,
+} from "../../../lib/portfolio/model";
 import { hourBucketMs, sampleTimes } from "../../../lib/portfolio/periods";
 import { buildPnlWindow, type TimedAmount, type VenuePnlInputs } from "../../../lib/portfolio/pnlWindow";
+import { QUANTITY_SCALE } from "../../../lib/units";
 import { graphqlRequest } from "../graphql";
 import { PNL_VENUES, type ConfiguredPnlVenue } from "../pnl/venues";
 import {
   PORTFOLIO_FIRST_CURSOR,
+  PORTFOLIO_FIRST_SESSION_CURSOR,
   PORTFOLIO_PAGE_SIZE,
   PortfolioFeesQuery,
   PortfolioFundingQuery,
+  PortfolioFuturesClosedQuery,
+  PortfolioPerpsClosedQuery,
   portfolioPnlWindowQuery,
 } from "../queries/portfolio";
 import { subgraphRetryOptions } from "../subgraphRetry";
@@ -30,22 +42,47 @@ interface FundingRow {
   transactionHash: string;
 }
 
+interface SessionRow {
+  id: string;
+  entryPrice: string;
+  closePrice: string;
+  maxQuantity: string;
+  liquidatedQuantity: string;
+  realizedPnl: string;
+  tradingFees: string;
+  openedAt: string;
+  lastTradeAt: string;
+  openingTrade: { tradeQuantity: string }[];
+  liquidationTrades: { liquidationFee: string | null }[];
+  /** Futures only. */
+  expirationAt?: string;
+  /** Perps only. */
+  fundingFees?: string;
+}
+
 interface WindowResponse {
   me: { realizedPnl: string } | null;
   pnlFees: FeeRow[];
   pnlFunding?: FundingRow[];
+  futuresClosed?: SessionRow[];
+  perpsClosed?: SessionRow[];
   [sample: `pnlSample${number}`]: { cumulativeRealizedPnl: string }[];
 }
 
-/** One venue's reads for a period: its PnL inputs and, on perps, the settlements behind the funding figure. */
+/**
+ * One venue's reads for a period: its PnL inputs, the positions it closed and, on
+ * perps, the settlements behind the funding figure.
+ */
 interface VenueWindow {
   inputs: VenuePnlInputs;
   funding: FundingEvent[];
+  closed: ClosedPosition[];
 }
 
 export interface PortfolioPeriodReads {
   pnl: Loadable<PortfolioPnlWindow>;
   funding: Loadable<FundingEvent[]>;
+  closed: Loadable<ClosedPosition[]>;
 }
 
 /**
@@ -77,6 +114,28 @@ const toFundingEvent = (row: FundingRow): FundingEvent => ({
   txHash: row.transactionHash,
 });
 
+const toClosed = (venue: PortfolioVenue, row: SessionRow): ClosedPosition =>
+  toClosedPosition({
+    id: row.id,
+    venue,
+    expirationAt: row.expirationAt != null ? BigInt(row.expirationAt) : undefined,
+    entryPrice: BigInt(row.entryPrice),
+    closePrice: BigInt(row.closePrice),
+    maxQuantity: BigInt(row.maxQuantity),
+    liquidatedQuantity: BigInt(row.liquidatedQuantity),
+    realizedPnl: BigInt(row.realizedPnl),
+    tradingFees: BigInt(row.tradingFees),
+    liquidationFees: row.liquidationTrades.reduce(
+      (sum, trade) => sum + (trade.liquidationFee != null ? BigInt(trade.liquidationFee) : 0n),
+      0n,
+    ),
+    fundingFees: row.fundingFees != null ? BigInt(row.fundingFees) : undefined,
+    openedAt: Number(row.openedAt),
+    lastTradeAt: Number(row.lastTradeAt),
+    openingQuantity: row.openingTrade[0] ? BigInt(row.openingTrade[0].tradeQuantity) : null,
+    quantityScale: venue === "perpetual" ? QUANTITY_SCALE : 1n,
+  });
+
 async function fetchVenueWindow(
   venue: ConfiguredPnlVenue,
   address: string,
@@ -89,6 +148,7 @@ async function fetchVenueWindow(
     since,
     pageSize: PORTFOLIO_PAGE_SIZE,
     feesAfterId: PORTFOLIO_FIRST_CURSOR,
+    sessionsAfterId: PORTFOLIO_FIRST_SESSION_CURSOR,
   };
   if (isPerps) variables.fundingAfterId = PORTFOLIO_FIRST_CURSOR;
   times.forEach((time, index) => {
@@ -118,6 +178,15 @@ async function fetchVenueWindow(
       )
     : [];
   const funding = fundingRows.map(toFundingEvent);
+  const closedRows = await remainingPages(
+    (isPerps ? response.perpsClosed : response.futuresClosed) ?? [],
+    (sessionsAfterId) =>
+      graphqlRequest<Pick<WindowResponse, "futuresClosed" | "perpsClosed">>(
+        isPerps ? PortfolioPerpsClosedQuery : PortfolioFuturesClosedQuery,
+        { address, since, pageSize: PORTFOLIO_PAGE_SIZE, sessionsAfterId },
+        venue.subgraphUrl,
+      ).then((page) => (isPerps ? page.perpsClosed : page.futuresClosed) ?? []),
+  );
 
   return {
     inputs: {
@@ -131,6 +200,7 @@ async function fetchVenueWindow(
       funding: funding.map((event) => ({ timestamp: event.time, amount: event.amount })),
     },
     funding,
+    closed: closedRows.map((row) => toClosed(venue.id, row)),
   };
 }
 
@@ -138,9 +208,9 @@ const PERPS_INDEX = PNL_VENUES.findIndex((venue) => venue.id === "perpetual");
 
 /**
  * Realized PnL over `period` across both venues, net of fees and with perps
- * funding, plus the cumulative series the chart draws and every funding
- * settlement in the period (the read pages through them for the funding total, so
- * listing them costs nothing more).
+ * funding, plus the cumulative series the chart draws, every funding settlement
+ * in the period (the read pages through them for the funding total, so listing
+ * them costs nothing more) and the positions that closed in it.
  *
  * One request per venue however much the account has traded (see
  * `pnlSampleSlice`), fetched on demand and never on a tick. The sample times move
@@ -163,13 +233,22 @@ export function usePortfolioPnlWindow(
       const data =
         anyLoading || inputs.length === 0 ? null : buildPnlWindow(period, times, nowMs / 1000, inputs);
       const isFetching = results.some((result) => result.isFetching);
+      const anyError = results.some((result) => result.isError);
       const perps = PERPS_INDEX === -1 ? undefined : results[PERPS_INDEX];
+      const closed =
+        anyLoading || inputs.length === 0 ? null : results.flatMap((result) => result.data?.closed ?? []);
       return {
         pnl: {
           data,
           isLoading: data === null && anyLoading,
           isRefreshing: data !== null && isFetching,
-          isError: data === null && !anyLoading && results.some((result) => result.isError),
+          isError: data === null && !anyLoading && anyError,
+        },
+        closed: {
+          data: closed,
+          isLoading: closed === null && anyLoading,
+          isRefreshing: closed !== null && isFetching,
+          isError: closed === null && !anyLoading && anyError,
         },
         funding: perps
           ? {

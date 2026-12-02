@@ -16,6 +16,31 @@ export const PORTFOLIO_PAGE_SIZE = 1000;
 /** First `id_gt` cursor: every id sorts after the empty byte string. */
 export const PORTFOLIO_FIRST_CURSOR = "0x";
 
+/** The same for `PositionSession`, whose ids are strings. */
+export const PORTFOLIO_FIRST_SESSION_CURSOR = "";
+
+/**
+ * A closed position on either venue. The session's first trade gives its side
+ * (the indexer stores none), and liquidation fees come from its trades because
+ * the session's own fee total leaves them out.
+ */
+const CLOSED_SESSION_FIELDS = `
+      id
+      entryPrice
+      closePrice
+      maxQuantity
+      liquidatedQuantity
+      realizedPnl
+      tradingFees
+      openedAt
+      lastTradeAt
+      openingTrade: trades(first: 1, orderBy: timestamp, orderDirection: asc) {
+        tradeQuantity
+      }
+      liquidationTrades: trades(where: { liquidationFee_gt: "0" }) {
+        liquidationFee
+      }`;
+
 export const portfolioSlices = defineSlices({
   /**
    * Fees paid since the period start, with when they were paid, so the cumulative
@@ -70,6 +95,40 @@ export const portfolioSlices = defineSlices({
     }`,
   },
 
+  /** Futures positions that closed since the period start, settlements at expiry included. */
+  futuresClosed: {
+    alias: "futuresClosed",
+    group: "history",
+    cacheKey: `["PortfolioPnlWindow", "futures", address, period, …]`,
+    vars: { address: "ID!", since: "BigInt!", pageSize: "Int!", sessionsAfterId: "String!" },
+    field: `
+    futuresClosed: positionSessions(
+      where: { user: $address, status: CLOSE, lastTradeAt_gte: $since, id_gt: $sessionsAfterId }
+      orderBy: id
+      orderDirection: asc
+      first: $pageSize
+    ) {${CLOSED_SESSION_FIELDS}
+      expirationAt
+    }`,
+  },
+
+  /** Perps positions that closed since the period start, with the funding each settled. */
+  perpsClosed: {
+    alias: "perpsClosed",
+    group: "history",
+    cacheKey: `["PortfolioPnlWindow", "perpetual", address, period, …]`,
+    vars: { address: "ID!", since: "BigInt!", pageSize: "Int!", sessionsAfterId: "String!" },
+    field: `
+    perpsClosed: positionSessions(
+      where: { user: $address, status: CLOSE, lastTradeAt_gte: $since, id_gt: $sessionsAfterId }
+      orderBy: id
+      orderDirection: asc
+      first: $pageSize
+    ) {${CLOSED_SESSION_FIELDS}
+      fundingFees
+    }`,
+  },
+
   /** The block the futures indexer starts at: nothing before it is in any history. */
   futuresCoverage: {
     alias: "futuresCoverage",
@@ -118,14 +177,17 @@ export const pnlSampleSlice = (index: number): Slice => ({
 
 /**
  * Everything one venue needs for a period, in one request: the lifetime total,
- * one sample per chart point, and the first page of fees (and of funding on perps).
+ * one sample per chart point, and the first page of fees, of closed positions
+ * and, on perps, of funding.
  */
 export const portfolioPnlWindowQuery = (venue: "futures" | "perpetual", sampleCount: number): string =>
   buildDocument(`PortfolioPnlWindow_${venue}_${sampleCount}`, [
     commonSlices.me,
     ...Array.from({ length: sampleCount }, (_, index) => pnlSampleSlice(index)),
     portfolioSlices.pnlFees,
-    ...(venue === "perpetual" ? [portfolioSlices.pnlFunding] : []),
+    ...(venue === "perpetual"
+      ? [portfolioSlices.pnlFunding, portfolioSlices.perpsClosed]
+      : [portfolioSlices.futuresClosed]),
   ]);
 
 /** Fees past their first page. Valid on either venue's subgraph. */
@@ -133,6 +195,11 @@ export const PortfolioFeesQuery = buildDocument("PortfolioFees", [portfolioSlice
 
 /** Funding past its first page. Perps only. */
 export const PortfolioFundingQuery = buildDocument("PortfolioFunding", [portfolioSlices.pnlFunding]);
+
+/** Closed positions past their first page, one document per venue. */
+export const PortfolioFuturesClosedQuery = buildDocument("PortfolioFuturesClosed", [portfolioSlices.futuresClosed]);
+
+export const PortfolioPerpsClosedQuery = buildDocument("PortfolioPerpsClosed", [portfolioSlices.perpsClosed]);
 
 export const FuturesCoverageQuery = buildDocument("FuturesCoverage", [portfolioSlices.futuresCoverage]);
 

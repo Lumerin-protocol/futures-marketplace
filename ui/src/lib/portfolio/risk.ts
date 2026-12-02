@@ -14,7 +14,7 @@ import {
   type MarginTier,
 } from "../marginRisk";
 import type { LiquidationLevel } from "../portfolioMargin";
-import type { ExposureSummary, PortfolioLeg, PortfolioRiskSummary } from "./model";
+import type { ExposureSummary, PortfolioLeg, PortfolioRiskSummary, ScenarioRow } from "./model";
 
 /**
  * Exposure across the open legs, in notional and in hashrate.
@@ -109,17 +109,8 @@ export function summarizeRisk({
   };
 }
 
-/** One row of the stress test: the account if the index moved by `move`. */
-export interface StressRow {
-  move: number;
-  index: bigint;
-  equity: bigint;
-  maintenanceMargin: bigint;
-  ratioPercent: number | null;
-  tier: MarginTier;
-}
-
-export const STRESS_MOVES: readonly number[] = [-0.3, -0.2, -0.1, -0.05, 0, 0.05, 0.1, 0.2, 0.3];
+/** Every whole-percent index move from −50% to +50%: what the what-if slider can reach. */
+export const SCENARIO_MOVES: readonly number[] = Array.from({ length: 101 }, (_, i) => (i - 50) / 100);
 
 /**
  * Reprices the whole account at each index move with the engine's own model, so
@@ -132,20 +123,41 @@ export function stressTest(
   index: bigint,
   shocks: MarginShocks,
   thresholds: MarginRatioThresholds,
-  moves: readonly number[] = STRESS_MOVES,
-): StressRow[] {
+  moves: readonly number[] = SCENARIO_MOVES,
+): ScenarioRow[] {
+  const unrealizedNow = unrealizedAt(snapshot, params, index);
   return moves.map((move) => {
     const P = shiftPrice(index, move);
     const im = imRequired(snapshot, params, P);
     const mm = mmRequired(snapshot, params, P);
+    const unrealized = unrealizedAt(snapshot, params, P);
     const ratioPercent = marginRatioPercent(snapshot.balance, im, mm, shocks);
     return {
       move,
       index: P,
-      equity: snapshot.balance + unrealizedAt(snapshot, params, P),
+      pnlChange: unrealized - unrealizedNow,
+      equity: snapshot.balance + unrealized,
       maintenanceMargin: mm,
       ratioPercent,
       tier: marginTier(ratioPercent, thresholds),
     };
   });
+}
+
+export interface TierRun {
+  tier: MarginTier;
+  /** First and last row index of the run, inclusive. */
+  start: number;
+  end: number;
+}
+
+/** Neighbouring scenario rows in the same tier, merged: the bands of the what-if bar. */
+export function tierRuns(rows: readonly ScenarioRow[]): TierRun[] {
+  const runs: TierRun[] = [];
+  rows.forEach((row, index) => {
+    const last = runs[runs.length - 1];
+    if (last && last.tier === row.tier) last.end = index;
+    else runs.push({ tier: row.tier, start: index, end: index });
+  });
+  return runs;
 }

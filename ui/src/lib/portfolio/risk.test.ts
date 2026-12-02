@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { imRequired, mmRequired, type AccountSnapshot, type MMParams } from "@hashpower/portfolio-margin";
 import { DEFAULT_MARGIN_RATIO_THRESHOLDS, marginRatioPercent } from "../marginRisk";
 import type { PortfolioLeg } from "./model";
-import { pnlAtMove, shiftPrice, stressTest, summarizeExposure, summarizeRisk } from "./risk";
+import { pnlAtMove, SCENARIO_MOVES, shiftPrice, stressTest, summarizeExposure, summarizeRisk, tierRuns } from "./risk";
 
 const usdc = (amount: number) => BigInt(Math.round(amount * 1e6));
 
@@ -126,11 +126,50 @@ describe("stressTest", () => {
     expect(row.equity).toBe(usdc(324));
   });
 
+  test("each row's PnL change is the move's own sensitivity, zero when unmoved", () => {
+    const rows = stressTest(snapshot, params, INDEX, shocks, DEFAULT_MARGIN_RATIO_THRESHOLDS, [0, -0.1, 0.2]);
+    expect(rows[0].pnlChange).toBe(0n);
+    expect(rows[1].pnlChange).toBe(pnlAtMove(snapshot, params, INDEX, -0.1));
+    expect(rows[2].pnlChange).toBe(pnlAtMove(snapshot, params, INDEX, 0.2));
+    expect(rows[2].equity - rows[0].equity).toBe(rows[2].pnlChange);
+  });
+
+  test("by default covers every whole percent from −50% to +50%, the unmoved row in the middle", () => {
+    expect(SCENARIO_MOVES).toHaveLength(101);
+    expect(SCENARIO_MOVES[0]).toBe(-0.5);
+    expect(SCENARIO_MOVES[50]).toBe(0);
+    expect(SCENARIO_MOVES[100]).toBe(0.5);
+    const rows = stressTest(snapshot, params, INDEX, shocks, DEFAULT_MARGIN_RATIO_THRESHOLDS);
+    expect(rows[37].index).toBe(shiftPrice(INDEX, -0.13));
+  });
+
   test("a leveraged net long becomes liquidatable as the index falls far enough", () => {
     const leveraged = { ...snapshot, balance: usdc(30) };
     const rows = stressTest(leveraged, params, INDEX, shocks, DEFAULT_MARGIN_RATIO_THRESHOLDS, [0, -0.5, -0.9]);
     expect(rows[0].tier).toBe("healthy");
     expect(rows[rows.length - 1].tier).toBe("liquidatable");
     expect(rows[1].equity).toBeLessThan(rows[0].equity);
+  });
+});
+
+describe("tierRuns", () => {
+  const rows = (tiers: string[]) =>
+    stressTest(snapshot, params, INDEX, shocks, DEFAULT_MARGIN_RATIO_THRESHOLDS, tiers.map(() => 0)).map((row, i) => ({
+      ...row,
+      tier: tiers[i] as (typeof row)["tier"],
+    }));
+
+  test("merges neighbouring rows in the same tier into index ranges", () => {
+    expect(tierRuns(rows(["liquidatable", "danger", "danger", "healthy", "healthy", "healthy", "caution"]))).toEqual([
+      { tier: "liquidatable", start: 0, end: 0 },
+      { tier: "danger", start: 1, end: 2 },
+      { tier: "healthy", start: 3, end: 5 },
+      { tier: "caution", start: 6, end: 6 },
+    ]);
+  });
+
+  test("one tier throughout is one run; no rows, no runs", () => {
+    expect(tierRuns(rows(["healthy", "healthy"]))).toEqual([{ tier: "healthy", start: 0, end: 1 }]);
+    expect(tierRuns([])).toEqual([]);
   });
 });

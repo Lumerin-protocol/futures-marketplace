@@ -77,6 +77,8 @@ const ORACLE_OVERLAY_INVENTORY: Row[] = [
 const PORTFOLIO_INVENTORY: Row[] = [
   ["pnlFees", "history"],
   ["pnlFunding", "history"],
+  ["futuresClosed", "history"],
+  ["perpsClosed", "history"],
   ["futuresCoverage", "constants"],
   ["perpsCoverage", "constants"],
 ];
