@@ -11,8 +11,7 @@ export const EnvSchema = Type.Object({
   REACT_APP_ETHERSCAN_URL: Type.String({ format: "uri", default: "https://sepolia.basescan.org" }),
   REACT_APP_FUTURES_DOCS_URL: Type.String({
     format: "uri",
-    default:
-      "https://gitbook.lumerin.io/lumerin-hashpower-marketplace/lumerin-futures/02.contract-specifications",
+    default: "https://gitbook.hashpower.io/",
   }),
   REACT_APP_FUTURES_HIGH_PRICE_PERCENTAGE: Type.Integer({ minimum: 0, maximum: 300, default: 50 }),
   REACT_APP_FUTURES_TOKEN_ADDRESS: TypeEthAddress(),
