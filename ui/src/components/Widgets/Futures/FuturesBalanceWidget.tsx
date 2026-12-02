@@ -227,7 +227,7 @@ export const FuturesBalanceWidget = ({
         <SectionHeader>
           <UsdcIcon style={{ width: "14px", flexShrink: 0 }} />
           <SectionTitle>Account Portfolio (USDC)</SectionTitle>
-          <PortfolioLink to={PathName.Portfolio}>Details</PortfolioLink>
+          {!!address && <PortfolioLink to={PathName.Portfolio}>Details</PortfolioLink>}
         </SectionHeader>
 
         {/* Not connected */}
