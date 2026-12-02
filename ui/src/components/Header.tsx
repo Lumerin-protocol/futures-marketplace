@@ -13,10 +13,17 @@ const HeaderConnectLazy = safeLazy(() =>
   import("./HeaderConnect").then((module) => ({ default: module.HeaderConnect })),
 );
 
-/** Pages outside the trading view. Each titles the header while open and is linked from the others. */
+const WhenConnectedLazy = safeLazy(() =>
+  import("./WhenConnected").then((module) => ({ default: module.WhenConnected })),
+);
+
+/**
+ * Pages outside the trading view. Each titles the header while open and is linked
+ * from the others; a page that needs a wallet is linked only once one is connected.
+ */
 const SECTIONS = [
-  { path: PathName.Portfolio, title: "Portfolio", Icon: WorkOutlineIcon },
-  { path: PathName.Leaderboard, title: "Leaderboard", Icon: EmojiEventsOutlinedIcon },
+  { path: PathName.Portfolio, title: "Portfolio", Icon: WorkOutlineIcon, needsWallet: true },
+  { path: PathName.Leaderboard, title: "Leaderboard", Icon: EmojiEventsOutlinedIcon, needsWallet: false },
 ] as const;
 
 export const Header = () => {
@@ -50,14 +57,24 @@ export const Header = () => {
             Back
           </BackButton>
         )}
-        {SECTIONS.filter((section) => section !== activeSection).map(({ path, title, Icon }) => (
-          <NavLink key={path} to={path} aria-label={title}>
-            <NavIcon>
-              <Icon fontSize="small" />
-            </NavIcon>
-            <NavLabel>{title}</NavLabel>
-          </NavLink>
-        ))}
+        {SECTIONS.filter((section) => section !== activeSection).map(({ path, title, Icon, needsWallet }) => {
+          const link = (
+            <NavLink key={path} to={path} aria-label={title}>
+              <NavIcon>
+                <Icon fontSize="small" />
+              </NavIcon>
+              <NavLabel>{title}</NavLabel>
+            </NavLink>
+          );
+          if (!needsWallet) return link;
+          return (
+            <Suspense key={path} fallback={null}>
+              <Web3ProviderLazy>
+                <WhenConnectedLazy>{link}</WhenConnectedLazy>
+              </Web3ProviderLazy>
+            </Suspense>
+          );
+        })}
       </Nav>
       {/* Local boundary so loading this chunk *and* the wagmi/appkit provider
           it needs only shows a small inline spinner here, instead of
